@@ -17,14 +17,15 @@ const MWC_A2: u64 = 0xff4e24dd418f5433;
 /// The modulus m = `MWC_A2` · 2¹²⁸ − 1.
 const MOD: [u64; 3] = [u64::MAX, u64::MAX, MWC_A2 - 1];
 
-/// The multiplier 2⁻⁶⁴ mod m = `MWC_A2` · 2⁶⁴ of the underlying generator.
-const BASE: [u64; 3] = [0, MWC_A2, 0];
+/// The multiplier 2⁻⁶⁴ mod m = `MWC_A2` · 2⁶⁴ of the underlying generator, in
+/// Montgomery form (see [`mp`]): 2⁻⁶⁴ · 2¹⁹² mod m = 2¹²⁸.
+const BASE: [u64; 3] = [0, 0, 1];
 
-/// `BASE`^(2⁹⁶) mod m, the multiplier used by `jump()`.
-const BASE_2_96: [u64; 3] = [0xd323a2a406f64957, 0x21239e0fbd1ccbb5, 0x702eb67f0959a76b];
+/// `BASE`^(2⁹⁶), in Montgomery form: the multiplier used by `jump()`.
+const BASE_2_96: [u64; 3] = [0xd5dcee5c378bf393, 0x8d94dfcf75854216, 0x81c99c98a1997735];
 
-/// `BASE`^(2¹⁴⁴) mod m, the multiplier used by `long_jump()`.
-const BASE_2_144: [u64; 3] = [0x671d31e08a897fff, 0xbceb1c681d8e45f7, 0xd6c731b43ecad305];
+/// `BASE`^(2¹⁴⁴), in Montgomery form: the multiplier used by `long_jump()`.
+const BASE_2_144: [u64; 3] = [0xe3e667e71da74e0b, 0xf8ca9909c5b2cb3a, 0x40fb51b058b57a01];
 
 /// An MWC192X random number generator.
 ///
@@ -58,11 +59,11 @@ pub struct Mwc192X {
 
 impl Mwc192X {
     /// Multiply the state, read as the integer *x* + *y* · 2⁶⁴ + *c* · 2¹²⁸,
-    /// by `r` modulo *m*. Since each step multiplies the state by
-    /// *A* = 2⁻⁶⁴ mod *m*, jumping ahead by *n* steps multiplies it by
-    /// *Aⁿ* mod *m*.
+    /// by `r` modulo *m*, where `r` is in Montgomery form. Since each step
+    /// multiplies the state by *A* = 2⁻⁶⁴ mod *m*, jumping ahead by *n* steps
+    /// multiplies it by *Aⁿ* mod *m*.
     fn jump_mul(&mut self, r: &[u64; 3]) {
-        [self.x, self.y, self.c] = mp::mul_mod(&[self.x, self.y, self.c], r, &MOD);
+        [self.x, self.y, self.c] = mp::mont_mul(&[self.x, self.y, self.c], r, &MOD);
     }
 
     /// Jump forward, equivalently to 2⁹⁶ calls to `next_u64()`.
@@ -104,7 +105,7 @@ impl Mwc192X {
     ///
     /// See [`jump_n`](Self::jump_n) to jump by an arbitrary distance.
     pub fn jump_ce(&mut self, c: u64, e: u32) {
-        self.jump_mul(&mp::pow_mod_ce(&BASE, c, e, &MOD));
+        self.jump_mul(&mp::mont_pow_ce(&BASE, c, e, &MOD));
     }
 
     /// Jump forward by an arbitrary number of calls to `next_u64()`.
@@ -115,7 +116,7 @@ impl Mwc192X {
     /// distance. For the jump to be meaningful, *n* should be smaller than the
     /// period (approximately 2¹⁹¹).
     pub fn jump_n(&mut self, jump: &[u64; 3]) {
-        self.jump_mul(&mp::pow_mod(&BASE, jump, &MOD));
+        self.jump_mul(&mp::mont_pow(&BASE, jump, &MOD));
     }
 
     /// Return the internal state of the generator as little-endian bytes
@@ -326,8 +327,8 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore)] // Miri is too slow
     fn jump_constants() {
-        assert_eq!(BASE_2_96, mp::pow_mod_ce(&BASE, 1, 96, &MOD));
-        assert_eq!(BASE_2_144, mp::pow_mod_ce(&BASE, 1, 144, &MOD));
+        assert_eq!(BASE_2_96, mp::mont_pow_ce(&BASE, 1, 96, &MOD));
+        assert_eq!(BASE_2_144, mp::mont_pow_ce(&BASE, 1, 144, &MOD));
     }
 
     #[test]
