@@ -148,7 +148,7 @@ macro_rules! chacha_impl {
                     block_counter = block_counter.wrapping_sub(BUF_BLOCKS as u64);
                 }
                 let word_pos = u128::from(block_counter) * u128::from(BLOCK_WORDS);
-                word_pos + self.rng.word_offset() as u128
+                (word_pos + self.rng.word_offset() as u128) % (1 << 68)
             }
 
             /// Set the offset from the start of the stream, in 32-bit words.
@@ -574,6 +574,23 @@ mod test {
         let last_block = (1 << 68) - u128::from(BLOCK_WORDS);
         rng.set_word_pos(last_block);
         assert_eq!(rng.get_word_pos(), last_block);
+    }
+
+    #[test]
+    fn test_chacha_word_pos_read_past_wrap() {
+        let mut rng = ChaChaRng::from_seed(Default::default());
+        // the buffer holds the last block of the stream and the first three blocks
+        rng.set_word_pos((1 << 68) - 11);
+        for _ in 0..15 {
+            rng.next_u32();
+        }
+        // reading crossed the end of the stream: now in its first block
+        assert_eq!(rng.get_word_pos(), 4);
+
+        let mut rng2 = ChaChaRng::from_seed(Default::default());
+        rng2.set_word_pos(4);
+        assert_eq!(rng, rng2);
+        assert_eq!(rng.next_u64(), rng2.next_u64());
     }
 
     #[test]
